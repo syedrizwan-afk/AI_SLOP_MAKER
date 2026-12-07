@@ -1,0 +1,32 @@
+# User data, sessions, and generated projects
+browser_profiles/
+Documentary_Projects/
+storage/
+
+# Large binaries (exceeds GitHub 100MB limit)
+core/ffmpeg.exe
+*.exe
+
+# Local test & media artifacts
+test_voice.mp3
+*.mp4
+*.mp3
+*.wav
+
+# Environment & secrets
+.env
+.env.*
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+
+# IDE & OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log

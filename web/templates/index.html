@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Documentary Automation Studio</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+</head>
+<body class="theme-dark">
+  <div class="app-layout">
+    <!-- Top Header -->
+    <header class="top-nav">
+      <div class="brand">
+        <div class="brand-icon">🎬</div>
+        <div class="brand-text">
+          <span class="brand-title">DocuStudio AI</span>
+          <span class="brand-badge">PRO EDITION</span>
+        </div>
+      </div>
+      <div class="nav-controls">
+        <div class="connection-indicators">
+          <button class="status-pill status-chatgpt btn-focus-app" onclick="focusDesktopApp('chatgpt')" title="Open or Bring ChatGPT App to Front">
+            <span class="dot"></span> 👁️ Check ChatGPT App
+          </button>
+          <button class="status-pill status-gemini btn-focus-app" onclick="focusDesktopApp('gemini')" title="Open or Bring Gemini App to Front">
+            <span class="dot"></span> 👁️ Check Gemini App
+          </button>
+          <button class="status-pill" id="headerQuotaPill" onclick="openModal('settingsModal')" title="Estimated Gemini video quota left in rolling 24h window. Click to adjust daily limit.">
+            🎞️ Quota: --
+          </button>
+        </div>
+        <button class="btn btn-secondary btn-sm" onclick="openModal('desktopAppsModal')">
+          🚀 Desktop Apps (No API Key)
+        </button>
+        <button class="btn btn-secondary btn-sm" onclick="openModal('settingsModal')">
+          ⚙️ Settings
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="main-content">
+      <!-- Section 1: Hero Project Creation Bar -->
+      <section class="creation-hero card">
+        <div class="hero-header">
+          <h2>Paste your documentary prompt — get the final combined video</h2>
+          <p class="subtitle">Zero manual steps in between. Enter your topic or prompt once and everything runs automatically: research, script, Gemini scenes, watermark removal, Hindi voiceover, subtitles, and final combined video.</p>
+        </div>
+        <div class="hero-input-group">
+          <textarea id="documentaryIdea" class="hero-textarea" rows="3" placeholder="e.g. Create a 4-minute Hindi documentary about traditional Indian farming before tractors became common. Show bullock ploughing, traditional irrigation, harvesting, threshing, and village life."></textarea>
+        </div>
+
+        <div class="hero-options-row">
+          <div class="option-item">
+            <label>Language</label>
+            <select id="docLanguage" class="form-select">
+              <option value="Hindi" selected>Hindi (हिंदी)</option>
+              <option value="English">English</option>
+              <option value="Arabic">Arabic (العربية)</option>
+              <option value="Hinglish">Hinglish</option>
+              <option value="Tamil">Tamil</option>
+            </select>
+          </div>
+
+          <div class="option-item">
+            <label>Target Duration</label>
+            <select id="docDuration" class="form-select">
+              <option value="3-5 minutes" selected>3–5 minutes</option>
+              <option value="1-3 minutes">1–3 minutes (Short)</option>
+              <option value="5-10 minutes">5–10 minutes (Deep Dive)</option>
+            </select>
+          </div>
+
+          <div class="option-item">
+            <label>Aspect Ratio</label>
+            <select id="docAspectRatio" class="form-select">
+              <option value="9:16" selected>9:16 (Vertical / Reels / FB Shorts)</option>
+              <option value="16:9">16:9 (Cinematic Horizontal)</option>
+              <option value="1:1">1:1 (Square)</option>
+            </select>
+          </div>
+
+          <div class="option-item">
+            <label>Documentary Style</label>
+            <select id="docStyle" class="form-select">
+              <option value="Historical documentary" selected>Historical Documentary</option>
+              <option value="Archival Retrospective">Archival Retrospective</option>
+              <option value="Cultural Heritage">Cultural Heritage</option>
+              <option value="Investigative Story">Investigative Story</option>
+            </select>
+          </div>
+
+          <div class="option-item action-col">
+            <button id="btnGenerateProject" class="btn btn-primary btn-generate" onclick="handleGenerateProject()">
+              <span class="btn-icon">⚡</span> CREATE &amp; AUTO-PRODUCE VIDEO
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live Automated Production Tracker (Always Visible) -->
+      <section class="live-production-card card" id="liveProductionCard" style="display:none;">
+        <div class="live-prod-top">
+          <div>
+            <span class="live-status-pill" id="liveStatusPill">IDLE</span>
+            <h3 id="liveProdHeadline" class="live-prod-headline">Waiting to start…</h3>
+            <p id="liveProdDetail" class="live-prod-detail">Paste a prompt above to start automated production.</p>
+            <div id="liveGeminiLinkWrap" style="display:none; margin-top:0.65rem; display:flex; flex-wrap:wrap; align-items:center; gap:0.6rem;">
+              <button class="btn btn-primary btn-sm" type="button" onclick="openGeminiChromeWindow()">👁️ Bring Gemini Window to Front</button>
+              <a id="liveGeminiLink" href="https://gemini.google.com/app" target="_blank" class="btn btn-outline btn-sm" style="display:inline-flex; align-items:center; gap:6px; text-decoration:none;">
+                🔗 Open Scene Chat URL
+              </a>
+              <span id="liveGeminiText" style="font-size:0.82rem; color:var(--text-muted); font-style:italic;"></span>
+            </div>
+          </div>
+          <div class="live-eta-box">
+            <div class="live-eta-label">TIME REMAINING</div>
+            <div class="live-eta-value" id="liveEtaValue">--:--</div>
+            <div class="live-elapsed" id="liveElapsedValue">Elapsed: 0s</div>
+          </div>
+        </div>
+
+        <div class="live-metrics-row">
+          <div class="live-metric-chip">
+            <span class="metric-k">CURRENT SCENE</span>
+            <span class="metric-v" id="liveCurrentScene">—</span>
+          </div>
+          <div class="live-metric-chip">
+            <span class="metric-k">COMPLETED SCENES</span>
+            <span class="metric-v" id="liveCompletedScenes">0 / 0</span>
+          </div>
+          <div class="live-metric-chip">
+            <span class="metric-k">OVERALL PROGRESS</span>
+            <span class="metric-v" id="liveProgressPct">0%</span>
+          </div>
+          <div class="live-metric-chip">
+            <span class="metric-k">GEMINI QUOTA (24H)</span>
+            <span class="metric-v" id="liveQuotaChip">-- left</span>
+            <span id="liveQuotaReset" style="display:block; font-size:0.72rem; color:var(--text-muted); margin-top:2px;">Reset: —</span>
+          </div>
+          <div class="live-metric-chip">
+            <span class="metric-k">OUTPUT FOLDER</span>
+            <span class="metric-v text-mono" id="liveOutputFolder" style="font-size:0.8rem;">—</span>
+          </div>
+        </div>
+
+        <div class="stage-progress-track">
+          <div class="stage-progress-fill" id="liveProgressFill" style="width: 0%;"></div>
+        </div>
+
+        <!-- Visual Feedback Grid: Per-Scene Pipeline + Live Gemini Screenshot -->
+        <div id="liveVisualGrid" class="live-visual-grid" style="display:none;">
+          <div class="live-scenes-panel">
+            <div class="panel-subhead">
+              <span>🎬 Scene-by-Scene Gemini Prompt &amp; Render Progress</span>
+              <span id="liveScenesSummary" class="text-muted" style="font-size:0.78rem;"></span>
+            </div>
+            <div id="liveSceneCardsContainer" class="live-scene-cards"></div>
+          </div>
+
+          <div class="live-preview-panel">
+            <div class="panel-subhead">
+              <span>📺 Live Gemini Window Mirror</span>
+              <span id="livePreviewTimestamp" class="live-preview-badge">Waiting for capture…</span>
+            </div>
+            <div class="live-preview-frame" id="livePreviewFrame">
+              <img id="liveGeminiPreviewImg" alt="Live Gemini Preview" style="display:none; width:100%; border-radius:8px; border:1px solid var(--border-color);" />
+              <div id="livePreviewPlaceholder" class="live-preview-placeholder">
+                Live Gemini screenshot appears here automatically as prompts are typed, sent, and rendered.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Permission / Login / Error Action Box -->
+        <div id="liveActionBox" class="live-action-box" style="display:none;">
+          <div class="live-action-text" id="liveActionText"></div>
+          <div class="live-action-buttons">
+            <button class="btn btn-primary btn-sm" id="btnOpenGeminiChrome" onclick="openGeminiChromeWindow()">🔑 Open Gemini Chrome Window</button>
+            <button class="btn btn-success btn-sm" id="btnResumeProd" onclick="runFullProduction()">🔄 Resume Production</button>
+          </div>
+        </div>
+
+        <!-- Completed Video Delivery Box -->
+        <div id="liveCompleteBox" class="live-complete-box" style="display:none;">
+          <div class="live-complete-info">
+            <h4>✅ Documentary Video Ready in Your Folder!</h4>
+            <p class="text-mono" id="liveFinalVideoPath" style="font-size:0.85rem; margin-top:4px;"></p>
+            <div style="margin-top:0.75rem; display:flex; gap:0.75rem; flex-wrap:wrap;">
+              <button class="btn btn-success btn-sm" onclick="openOutputFolder()">📂 Open Video Folder</button>
+              <button class="btn btn-secondary btn-sm" onclick="toggleVideoPreview()">▶️ Preview Final Video</button>
+              <button class="btn btn-primary btn-sm" onclick="copyFacebookSeoDescription()">📋 Copy Facebook SEO Description</button>
+            </div>
+            <div id="liveSeoBox" style="margin-top:0.85rem; background:var(--bg-input); border:1px solid var(--border-color); border-radius:8px; padding:0.75rem; display:none;">
+              <div style="font-size:0.75rem; font-weight:700; color:var(--success); margin-bottom:4px;">📣 POSITIVE SEO-OPTIMIZED FACEBOOK PAGE DESCRIPTION</div>
+              <pre id="liveSeoText" style="white-space:pre-wrap; font-family:inherit; font-size:0.83rem; color:var(--text-main); margin:0;"></pre>
+            </div>
+          </div>
+          <div id="liveVideoPreviewWrap" style="display:none; margin-top:1rem;">
+            <video id="liveFinalVideoPlayer" controls style="max-height:420px; border-radius:10px; background:#000;"></video>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 2: Dashboard Overview & Checkpoint Banner -->
+      <section class="dashboard-stats-grid">
+        <div class="stat-card">
+          <div class="stat-num" id="statTotalProjects">0</div>
+          <div class="stat-label">Active Projects</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="statCompletedScenes">0</div>
+          <div class="stat-label">Scenes Ready</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="statApprovedAssets">0</div>
+          <div class="stat-label">Approved Assets</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="statPendingApprovals">0</div>
+          <div class="stat-label">Pending Human Approvals</div>
+        </div>
+      </section>
+
+      <!-- Global Stage Progress Banner -->
+      <section class="stage-tracker-card card">
+        <div class="stage-tracker-header">
+          <div class="stage-title-wrap">
+            <span class="stage-badge">CURRENT PRODUCTION STAGE</span>
+            <h3 id="currentStageName" class="current-stage-title">Stage 1 of 5: Topic Research & Fact Verification</h3>
+            <p id="currentStageDesc" class="current-stage-desc">The AI is verifying historical records, gathering academic sources, and formulating fact-checked claims.</p>
+          </div>
+          <div class="stage-metric-box">
+            <div class="stage-percent-num" id="stagePercentage">20%</div>
+            <div class="stage-percent-label">Overall Completion</div>
+          </div>
+        </div>
+        <div class="stage-progress-track">
+          <div class="stage-progress-fill" id="stageProgressFill" style="width: 20%;"></div>
+        </div>
+        <div class="stage-stepper" id="globalStageStepper">
+          <div class="stepper-step active" id="stepNode1" onclick="switchTab('researchTab')">
+            <div class="stepper-icon">🔍</div>
+            <div class="stepper-meta">
+              <span class="step-label">Stage 1</span>
+              <span class="step-name">Research & Facts</span>
+            </div>
+          </div>
+          <div class="stepper-step" id="stepNode2" onclick="switchTab('scriptTab')">
+            <div class="stepper-icon">✍️</div>
+            <div class="stepper-meta">
+              <span class="step-label">Stage 2</span>
+              <span class="step-name">Hindi Script</span>
+            </div>
+          </div>
+          <div class="stepper-step" id="stepNode3" onclick="switchTab('assetsTab')">
+            <div class="stepper-icon">🏛️</div>
+            <div class="stepper-meta">
+              <span class="step-label">Stage 3</span>
+              <span class="step-name">Archival Rights</span>
+            </div>
+          </div>
+          <div class="stepper-step" id="stepNode4" onclick="switchTab('storyboardTab')">
+            <div class="stepper-icon">🎞️</div>
+            <div class="stepper-meta">
+              <span class="step-label">Stage 4</span>
+              <span class="step-name">Storyboard & Prompts</span>
+            </div>
+          </div>
+          <div class="stepper-step" id="stepNode5" onclick="switchTab('generationTab')">
+            <div class="stepper-icon">🚀</div>
+            <div class="stepper-meta">
+              <span class="step-label">Stage 5</span>
+              <span class="step-name">Video & Watermark</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Workspace View (Project Tabs) -->
+      <section class="project-workspace card" id="projectWorkspace">
+        <div class="workspace-header">
+          <div class="active-project-info">
+            <span class="active-badge">PROJECT WORKSPACE</span>
+            <h3 id="currentProjectTitle">Select or Generate a Project</h3>
+            <span id="currentProjectId" class="text-mono text-muted">No active project</span>
+          </div>
+
+          <!-- Human Checkpoints Indicator -->
+          <div class="checkpoints-bar" id="checkpointsBar">
+            <div class="checkpoint-step active" id="cp1"><span class="step-circle">1</span> Research</div>
+            <div class="checkpoint-step" id="cp2"><span class="step-circle">2</span> Script</div>
+            <div class="checkpoint-step" id="cp3"><span class="step-circle">3</span> Assets & Rights</div>
+            <div class="checkpoint-step" id="cp4"><span class="step-circle">4</span> Storyboard</div>
+            <div class="checkpoint-step" id="cp5"><span class="step-circle">5</span> Video Generation</div>
+          </div>
+        </div>
+
+        <!-- Tab Navigation -->
+        <div class="workspace-tabs">
+          <button class="tab-btn active" onclick="switchTab('researchTab')">1. Research</button>
+          <button class="tab-btn" onclick="switchTab('scriptTab')">2. Script</button>
+          <button class="tab-btn" onclick="switchTab('assetsTab')">3. Archival Assets</button>
+          <button class="tab-btn" onclick="switchTab('storyboardTab')">4. Storyboard</button>
+          <button class="tab-btn" onclick="switchTab('subtitlesTab')">5. Subtitles (SRT)</button>
+          <button class="tab-btn" onclick="switchTab('generationTab')">6. Video Generation</button>
+          <button class="tab-btn" onclick="switchTab('publishingTab')">7. Facebook Package</button>
+          <button class="tab-btn" onclick="switchTab('logsTab')">8. Production Logs</button>
+        </div>
+
+        <!-- Tab Content Areas -->
+        <div class="tab-body">
+          <!-- 1. Research Tab -->
+          <div id="researchTab" class="tab-pane active">
+            <div class="tab-toolbar">
+              <h4>Historical Facts, Institutional Records & Sources</h4>
+              <div class="toolbar-actions">
+                <button class="btn btn-outline btn-sm" onclick="saveResearchEdits()">Save Edits</button>
+                <button class="btn btn-success btn-sm" id="btnApproveResearch" onclick="approveCheckpoint(1)">✓ Approve Research (Checkpoint 1)</button>
+              </div>
+            </div>
+            <div class="research-layout">
+              <div class="research-summary-box">
+            <label>Research Summary & Context:</label>
+                <textarea id="researchSummaryText" class="form-textarea" rows="8"></textarea>
+              </div>
+              <div class="sources-list-box">
+                <label>Source References (verify before use):</label>
+                <div id="sourcesContainer" class="sources-container"></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. Script Tab -->
+          <div id="scriptTab" class="tab-pane">
+            <div class="tab-toolbar">
+              <h4>Hindi Narration Script & Conversational Storytelling</h4>
+              <div class="toolbar-actions">
+                <button class="btn btn-outline btn-sm" onclick="saveScriptEdits()">Save Script</button>
+                <button class="btn btn-success btn-sm" id="btnApproveScript" onclick="approveCheckpoint(2)">✓ Approve Script (Checkpoint 2)</button>
+              </div>
+            </div>
+            <div class="script-editor-grid">
+              <div class="script-col">
+                <label>Hindi Narration (प्राकृतिक एवं संवादात्मक हिंदी):</label>
+                <textarea id="hindiScriptText" class="form-textarea hindi-font" rows="14"></textarea>
+              </div>
+              <div class="script-col">
+                <label>English Production Guide / Narration:</label>
+                <textarea id="englishScriptText" class="form-textarea" rows="14"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- 3. Assets Tab -->
+          <div id="assetsTab" class="tab-pane">
+            <div class="tab-toolbar">
+              <h4>Archival Footage, Historical Photos & Copyright Rights Checker</h4>
+              <div class="toolbar-actions">
+                <button class="btn btn-outline btn-sm" onclick="refreshAssets()">Check Archival Sources</button>
+                <button class="btn btn-success btn-sm" id="btnApproveAssets" onclick="approveCheckpoint(3)">✓ Approve All Selected Assets (Checkpoint 3)</button>
+              </div>
+            </div>
+            <p class="section-notice">
+              <strong>Rights review:</strong> Archival search is not connected yet. Verify each source and its license before adding or using an asset.
+            </p>
+            <div id="assetsGrid" class="assets-cards-grid"></div>
+          </div>
+
+          <!-- 4. Storyboard Tab -->
+          <div id="storyboardTab" class="tab-pane">
+            <div class="tab-toolbar">
+              <h4>Scene-by-Scene Storyboard & Visual Prompts</h4>
+              <div class="toolbar-actions">
+                <button class="btn btn-outline btn-sm" onclick="saveStoryboardEdits()">Save Storyboard</button>
+                <button class="btn btn-success btn-sm" id="btnApproveStoryboard" onclick="approveCheckpoint(4)">✓ Approve Storyboard & Prompts (Checkpoint 4)</button>
+              </div>
+            </div>
+            <div id="storyboardScenesContainer" class="scenes-list"></div>
+          </div>
+
+          <!-- 5. Subtitles Tab -->
+          <div id="subtitlesTab" class="tab-pane">
+            <div class="tab-toolbar">
+              <h4>Synchronized Subtitles (SRT - Proper Hindi Unicode)</h4>
+              <div class="toolbar-actions">
+                <button class="btn btn-outline btn-sm" onclick="reSyncSubtitles(-0.5)">Shift -0.5s</button>
+                <button class="btn btn-outline btn-sm" onclick="reSyncSubtitles(0.5)">Shift +0.5s</button>
+                <button class="btn btn-outline btn-sm" onclick="saveSubtitles()">Save SRT</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadSRT()">📥 Download .SRT</button>
+              </div>
+            </div>
+            <div class="srt-editor-wrap">
+              <textarea id="subtitlesSrtText" class="form-textarea text-mono" rows="16"></textarea>
+            </div>
+          </div>
+
+          <!-- 6. Video Generation Tab -->
+          <div id="generationTab" class="tab-pane">
+            <div class="tab-toolbar">
+              <h4>Gemini Scene Video Generation Queue & Status</h4>
+              <div class="toolbar-actions">
+                <button class="btn btn-secondary btn-sm" onclick="focusDesktopApp('gemini')">👁️ Open Gemini App</button>
+                <button class="btn btn-outline btn-sm" onclick="autoImportDownloadedVideo()" title="Auto-detect downloaded video from Gemini, import to project folder, and crop watermark">📥 Auto-Import & Crop Download</button>
+                <button class="btn btn-outline btn-sm" onclick="generateProjectVoiceover()" title="Generate natural neural Hindi voiceover narration">🎙️ Generate Voiceover</button>
+                <button class="btn btn-outline btn-sm" onclick="cropAllWatermarks()" title="Crop Gemini watermark from all scenes and delete watermarked originals">✂️ Auto-Crop All Watermarks</button>
+                <button class="btn btn-secondary btn-sm" onclick="assembleFinalDocumentary()" title="Merge all scene clips into a full-length documentary">🎬 Merge Scenes</button>
+                <button class="btn btn-success btn-sm" onclick="burnVoiceoverAndSubtitles()" title="Burn Hindi voiceover and synchronized Devanagari subtitles onto video">✨ Burn Voiceover & Subtitles</button>
+                <button class="btn btn-primary btn-sm" id="btnStartGeneration" onclick="runFullProduction()">Run Full Production</button>
+              </div>
+            </div>
+            <div id="generationActionFeedback" class="inline-action-feedback" style="display:none;" role="status" aria-live="polite">
+              <span id="generationActionFeedbackText"></span>
+              <button type="button" class="inline-feedback-close" onclick="dismissGenerationFeedback()" aria-label="Dismiss">&times;</button>
+            </div>
+            <div class="multilingual-bar" style="background:var(--bg-surface-elevated); border:1px solid var(--border-color); padding:0.8rem 0.95rem; border-radius:var(--radius-sm); margin-bottom:0.85rem; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0.75rem;">
+              <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.9rem;">
+                <div style="display:flex; align-items:center; gap:0.45rem;">
+                  <label for="voiceoverLanguageSelect" style="font-size:0.82rem; font-weight:600;">🎙️ Voiceover Language:</label>
+                  <select id="voiceoverLanguageSelect" class="form-select" style="width:145px; padding:4px 8px;">
+                    <option value="Hindi" selected>Hindi (हिंदी)</option>
+                    <option value="English">English</option>
+                    <option value="Arabic">Arabic (العربية)</option>
+                    <option value="Hinglish">Hinglish</option>
+                  </select>
+                </div>
+                <div style="display:flex; align-items:center; gap:0.45rem;">
+                  <label for="subtitleLanguageSelect" style="font-size:0.82rem; font-weight:600;">💬 Subtitle Language:</label>
+                  <select id="subtitleLanguageSelect" class="form-select" style="width:145px; padding:4px 8px;">
+                    <option value="Hindi" selected>Hindi (हिंदी)</option>
+                    <option value="English">English</option>
+                    <option value="Arabic">Arabic (العربية)</option>
+                    <option value="Hinglish">Hinglish</option>
+                  </select>
+                </div>
+              </div>
+              <small class="text-muted" style="font-size:0.78rem;">Saves each language export as <code>{num}-{title}-{lang}-sub_{sub_lang}.mp4</code> alongside the main preview.</small>
+            </div>
+            <p id="productionStatusMessage" class="text-muted" style="margin-bottom:1rem;">Full production starts automatically after project generation.</p>
+            <div class="watermark-notice-box" style="background:var(--bg-surface-elevated); border:1px solid var(--border-color); padding:0.85rem; border-radius:var(--radius-sm); margin-bottom:1rem; display:flex; justify-content:space-between; align-items:center;">
+              <div>
+                <strong>✨ Automatic Watermark Removal:</strong> Gemini video output contains bottom watermarks. When enabled, each scene is automatically downloaded, the watermark is cropped using high-definition loss-free filter, and the original watermarked file is immediately deleted.
+              </div>
+              <div style="display:flex; align-items:center; gap:0.5rem;">
+                <label style="font-size:0.8rem; color:var(--text-muted);">Crop Trim:</label>
+                <select id="watermarkCropPercent" class="form-select" style="width:110px; padding:4px 8px;">
+                  <option value="5.0">5% (Subtle)</option>
+                  <option value="6.0" selected>6% (Standard)</option>
+                  <option value="7.5">7.5% (Safe)</option>
+                  <option value="10.0">10% (Deep)</option>
+                </select>
+              </div>
+            </div>
+            <div id="jobsListContainer" class="jobs-table-wrap"></div>
+          </div>
+
+          <!-- 7. Facebook Publishing Package -->
+          <div id="publishingTab" class="tab-pane">
+            <div class="tab-toolbar">
+              <h4>Facebook Publishing Package & Retention Optimization</h4>
+              <div class="toolbar-actions">
+                <button class="btn btn-primary btn-sm" onclick="generateFacebookSeo()">✨ Generate Positive SEO Description</button>
+                <button class="btn btn-outline btn-sm" onclick="saveFacebookPackage()">Save Package</button>
+                <button class="btn btn-secondary btn-sm" onclick="copyPublishingText()">📋 Copy All Details</button>
+              </div>
+            </div>
+            <div class="publishing-grid">
+              <div class="form-group">
+                <label>Facebook Title (High Retention, Positive, Non-Clickbait):</label>
+                <input type="text" id="fbTitle" class="form-input">
+              </div>
+              <div class="form-group">
+                <label>Positive SEO-Optimized Facebook Page Description:</label>
+                <textarea id="fbSeoDescription" class="form-textarea" rows="7"></textarea>
+              </div>
+              <div class="form-group">
+                <label>SEO Search Keywords:</label>
+                <input type="text" id="fbSeoKeywords" class="form-input">
+              </div>
+              <div class="form-group">
+                <label>Post Caption:</label>
+                <textarea id="fbCaption" class="form-textarea" rows="5"></textarea>
+              </div>
+              <div class="form-group">
+                <label>Hashtags:</label>
+                <input type="text" id="fbHashtags" class="form-input">
+              </div>
+              <div class="form-group">
+                <label>Pinned Engagement Comment:</label>
+                <textarea id="fbPinnedComment" class="form-textarea" rows="3"></textarea>
+              </div>
+              <div class="form-group">
+                <label>Thumbnail Text Overlay:</label>
+                <input type="text" id="fbThumbnailText" class="form-input">
+              </div>
+              <div class="form-group">
+                <label>Thumbnail Image Prompt:</label>
+                <textarea id="fbThumbnailPrompt" class="form-textarea" rows="3"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- 8. Production Logs -->
+          <div id="logsTab" class="tab-pane">
+            <div class="tab-toolbar">
+              <h4>System & Production Execution Logs</h4>
+              <button class="btn btn-outline btn-sm" onclick="refreshLogs()">Refresh Logs</button>
+            </div>
+            <div id="logsContainer" class="logs-console"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4: Projects Library -->
+      <section class="projects-library card">
+        <div class="library-header">
+          <h3>Your Documentary Projects Library</h3>
+          <span class="text-muted">Saved locally with full folder separation</span>
+        </div>
+        <div id="projectsList" class="projects-grid"></div>
+      </section>
+    </main>
+
+    <!-- Modal: Desktop Apps Integration -->
+    <div id="desktopAppsModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Desktop Apps Integration (Zero API Subscription Required)</h3>
+          <button class="btn-close" onclick="closeModal('desktopAppsModal')">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-desc">
+            Since you do not have paid API keys, the studio connects directly with your installed <strong>ChatGPT Desktop App</strong> and <strong>Gemini Desktop/Standalone App</strong>. The studio formats the production tasks, automatically copies the structured prompt to your clipboard, and launches the app on your computer.
+          </p>
+          <div class="session-card">
+            <div class="session-info">
+              <h4>ChatGPT Desktop App (Research & Script)</h4>
+              <p>Sends research requests, Hindi narration script formatting, and storytelling directives.</p>
+            </div>
+            <div class="session-action">
+              <button class="btn btn-primary btn-sm" onclick="sendProjectToChatGPTApp()">🚀 Send Prompt & Open ChatGPT</button>
+            </div>
+          </div>
+
+          <div class="session-card">
+            <div class="session-info">
+              <h4>Gemini Desktop App (Video Generation)</h4>
+              <p>Opens Gemini standalone app window with approved scene prompts copied for instant video creation.</p>
+            </div>
+            <div class="session-action">
+              <button class="btn btn-primary btn-sm" onclick="sendSceneToGeminiApp(1)">🎬 Send Scene 1 & Open Gemini</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Browser Sessions -->
+    <div id="browserModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Browser Accounts & Automation Sessions</h3>
+          <button class="btn-close" onclick="closeModal('browserModal')">×</button>
+        </div>
+        <div class="modal-body">
+          <p class="modal-desc">
+            The studio uses persistent browser profiles stored locally in your project folder. Your Google and OpenAI credentials are kept in your own session—the application never stores or asks for your passwords.
+          </p>
+          <div class="session-card">
+            <div class="session-info">
+              <h4>ChatGPT Web Session</h4>
+              <p>Used for natural language research, conversational Hindi writing, and structured content breakdown.</p>
+              <div class="profile-path" id="chatgptProfilePath">Loading path...</div>
+            </div>
+            <div class="session-action">
+              <button class="btn btn-outline btn-sm" onclick="launchLogin('chatgpt')">🔑 Open ChatGPT & Log In</button>
+            </div>
+          </div>
+
+          <div class="session-card">
+            <div class="session-info">
+              <h4>Google Gemini Web Session</h4>
+              <p>Used for receiving production-ready scene prompts and rendering AI documentary scenes.</p>
+              <div class="profile-path" id="geminiProfilePath">Loading path...</div>
+            </div>
+            <div class="session-action">
+              <button class="btn btn-outline btn-sm" onclick="launchLogin('gemini')">🔑 Open Gemini & Log In</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal: Settings -->
+    <div id="settingsModal" class="modal">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3>Application Settings</h3>
+          <button class="btn-close" onclick="closeModal('settingsModal')">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="form-group">
+            <label>OpenAI API Key (required for researched generation):</label>
+            <input type="password" id="settingOpenAIKey" class="form-input" placeholder="sk-...">
+            <small class="text-muted">Note: OpenAI API billing and ChatGPT subscriptions are separate.</small>
+          </div>
+          <div class="form-group">
+            <label>Search Provider API Key (Optional):</label>
+            <input type="password" id="settingSearchKey" class="form-input" placeholder="Custom Search API Key">
+          </div>
+          <div class="form-group">
+            <label>Output Folder:</label>
+            <input type="text" id="settingOutputFolder" class="form-input">
+          </div>
+          <div class="form-group">
+            <label>Estimated Gemini Daily Video Limit (24h rolling):</label>
+            <input type="number" min="1" max="100" id="settingGeminiDailyLimit" class="form-input" value="10">
+            <small class="text-muted">Used to estimate remaining video quota before hitting Gemini's limit (Gemini Web does not expose a live server counter).</small>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-primary" onclick="saveSettings()">Save Settings</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <div id="uiToastContainer" class="ui-toast-container" aria-live="polite"></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>
