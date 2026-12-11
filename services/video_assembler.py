@@ -223,8 +223,14 @@ class VideoAssembler:
                 })
                 cumulative_sec += actual_dur
 
-            # Generate exact SRT subtitles synchronized to the real clip durations
-            srt_content = sub_gen.generate_srt_from_storyboard(timed_storyboard)
+            # Generate exact SRT subtitles synchronized to the real clip durations (translated if subtitle_language != language)
+            from services.translator import normalize_language, translate_storyboard_texts
+            sub_lang = normalize_language(subtitle_language or language)
+            vo_lang = normalize_language(language)
+            srt_storyboard = timed_storyboard
+            if sub_lang != vo_lang:
+                srt_storyboard = translate_storyboard_texts(timed_storyboard, sub_lang, vo_lang)
+            srt_content = sub_gen.generate_srt_from_storyboard(srt_storyboard)
             srt_path = sub_dir / "subtitles.srt"
             srt_path.write_text(srt_content, encoding="utf-8")
 

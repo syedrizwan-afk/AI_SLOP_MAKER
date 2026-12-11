@@ -94,8 +94,8 @@ class GeminiQuotaTracker:
             data["events"] = events
             self._write(data)
 
-    def record_limit_event(self, message: str, is_hard_limit: bool = True):
-        """Record an observed Gemini quota/capacity message."""
+    def record_limit_event(self, message: str, is_hard_limit: bool = True, reset_at_ts: Optional[float] = None):
+        """Record an observed Gemini quota/capacity message (with optional parsed reset timestamp)."""
         with _QUOTA_LOCK:
             data = self._read()
             now = time.time()
@@ -104,8 +104,44 @@ class GeminiQuotaTracker:
                 "at": time.strftime("%Y-%m-%d %H:%M:%S"),
                 "message": (message or "")[:240],
                 "is_hard_limit": bool(is_hard_limit),
+                "reset_at_ts": float(reset_at_ts) if reset_at_ts and reset_at_ts > now else None,
             }
             self._write(data)
+
+    def clear_limit(self):
+        """Clear a manually/previously recorded hard limit."""
+        with _QUOTA_LOCK:
+            data = self._read()
+            data["last_limit"] = None
+            self._write(data)
+
+    @staticmethod
+    def parse_reset_timestamp(text: str, now: Optional[float] = None) -> Optional[float]:
+        """Best-effort parse of Gemini reset phrasing like 'in 4 hours', 'in 30 minutes', or 'at 5:30 PM'."""
+        if not text:
+            return None
+        now_ts = now or time.time()
+        low = text.lower()
+        m_hr = re.search(r"in\s+(\d+)\s*(?:hour|hours|hr|hrs)\b", low)
+        m_min = re.search(r"in\s+(\d+)\s*(?:minute|minutes|min|mins)\b", low)
+        if m_hr or m_min:
+            hrs = int(m_hr.group(1)) if m_hr else 0
+            mins = int(m_min.group(1)) if m_min else 0
+            delta = hrs * 3600 + mins * 60
+            if delta > 0:
+                return now_ts + delta
+        m_time = re.search(r"(?:at|until)\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", low)
+        if m_time:
+            hr = int(m_time.group(1)) % 12
+            mn = int(m_time.group(2) or 0)
+            if m_time.group(3) == "pm":
+                hr += 12
+            lt = time.localtime(now_ts)
+            cand = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, hr, mn, 0, lt.tm_wday, lt.tm_yday, lt.tm_isdst))
+            if cand <= now_ts:
+                cand += 86400
+            return cand
+        return None
 
     def get_summary(self, daily_limit: Optional[int] = None) -> dict:
         with _QUOTA_LOCK:
@@ -121,18 +157,21 @@ class GeminiQuotaTracker:
 
             last_limit = data.get("last_limit")
             limit_hit_recently = False
+            limit_reset_sec = 0
             if isinstance(last_limit, dict) and last_limit.get("is_hard_limit"):
-                if (now - float(last_limit.get("ts", 0))) < WINDOW_SECONDS:
+                explicit_reset = last_limit.get("reset_at_ts")
+                if explicit_reset:
+                    if float(explicit_reset) > now:
+                        limit_hit_recently = True
+                        limit_reset_sec = int(float(explicit_reset) - now)
+                elif (now - float(last_limit.get("ts", 0))) < WINDOW_SECONDS:
                     limit_hit_recently = True
+                    limit_reset_sec = int(max(0, (float(last_limit.get("ts", 0)) + WINDOW_SECONDS) - now))
 
             remaining = 0 if limit_hit_recently else max(0, configured_limit - used)
             oldest_ts = min((e["ts"] for e in recent), default=None)
             next_slot_in_sec = int(max(0, (oldest_ts + WINDOW_SECONDS) - now)) if oldest_ts else 0
-            limit_reset_sec = (
-                int(max(0, (float(last_limit.get("ts", 0)) + WINDOW_SECONDS) - now))
-                if limit_hit_recently else 0
-            )
-            reset_in_sec = next_slot_in_sec if next_slot_in_sec > 0 else limit_reset_sec
+            reset_in_sec = limit_reset_sec if (limit_hit_recently and limit_reset_sec > 0) else next_slot_in_sec
 
             return {
                 "used_last_24h": used,

@@ -1152,3 +1152,146 @@ body {
 .ui-toast.info {
   border-color: rgba(99, 102, 241, 0.65);
 }
+
+.prompt-queue-card {
+  margin-top: 1.15rem;
+  margin-bottom: 1.15rem;
+  padding: 1.1rem 1.25rem;
+}
+
+.queue-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.85rem;
+}
+
+.queue-summary-badge {
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.2rem 0.6rem;
+  border-radius: 9999px;
+  background: rgba(99, 102, 241, 0.18);
+  color: #c7d2fe;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+}
+
+.prompt-queue-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.queue-empty-state {
+  padding: 1rem;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  border: 1px dashed var(--border-color);
+  border-radius: var(--radius-sm);
+}
+
+.queue-item {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.75rem 0.9rem;
+  background: var(--bg-surface-elevated);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  transition: transform 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+
+.queue-item.is-draggable {
+  cursor: grab;
+}
+
+.queue-item.is-draggable:active {
+  cursor: grabbing;
+}
+
+.queue-item.dragging {
+  opacity: 0.45;
+  border-color: rgba(99, 102, 241, 0.8);
+}
+
+.queue-item.drag-over {
+  border-color: #818cf8;
+  box-shadow: 0 0 0 2px rgba(129, 140, 248, 0.3);
+}
+
+.queue-drag-handle {
+  font-size: 1rem;
+  color: var(--text-muted);
+  user-select: none;
+  padding: 0 0.2rem;
+}
+
+.queue-order-num {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #a5b4fc;
+  min-width: 1.7rem;
+}
+
+.queue-item-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.queue-item-prompt {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 0.35rem;
+}
+
+.queue-item-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  font-size: 0.74rem;
+}
+
+.queue-lang-chip {
+  padding: 0.12rem 0.5rem;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary, #cbd5e1);
+}
+
+.queue-status-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 0.18rem 0.55rem;
+  border-radius: 9999px;
+  white-space: nowrap;
+}
+
+.queue-status-pill.queued {
+  background: rgba(99, 102, 241, 0.18);
+  color: #c7d2fe;
+}
+
+.queue-status-pill.running {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fde68a;
+}
+
+.queue-status-pill.completed {
+  background: rgba(16, 185, 129, 0.2);
+  color: #a7f3d0;
+}
+
+.queue-status-pill.error {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+}

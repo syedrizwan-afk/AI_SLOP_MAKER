@@ -10,12 +10,18 @@ let lastPreviewTimestamp = null;
 let latestQuotaData = null;
 let quotaResetSeconds = 0;
 let quotaCountdownTimer = null;
+let promptQueueItems = [];
+let queuePaused = false;
+let draggedQueueId = null;
+let lastActiveQueueProjectId = null;
 
 // Initialize on page load
 document.addEventListener("DOMContentLoaded", () => {
   loadProjectsList();
   checkBrowserSessions();
   refreshGeminiQuota();
+  loadPromptQueue();
+  setInterval(loadPromptQueue, 4000);
 });
 
 async function refreshGeminiQuota() {
@@ -26,6 +32,30 @@ async function refreshGeminiQuota() {
     renderGeminiQuota(q);
   } catch (err) {
     console.warn("Quota fetch error:", err);
+  }
+}
+
+async function syncGeminiQuotaFromWindow() {
+  showUiToast("🔄 Checking open Gemini window for limit/reset notice…", "info", 2500);
+  try {
+    const res = await fetch("/api/gemini/quota/sync", { method: "POST" });
+    const data = await res.json();
+    if (data.quota) renderGeminiQuota(data.quota);
+    if (data.limit_detected) {
+      showUiToast(`⛔ Limit synced from Gemini: ${data.message}`, "warning", 6500);
+      return;
+    }
+    // If Gemini showed a limit in another window/profile, allow 1-click mark as 0 left
+    const markRes = await fetch("/api/gemini/quota/mark-limit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "Gemini window reported waiting for limit reset." })
+    });
+    const markData = await markRes.json();
+    if (markData.quota) renderGeminiQuota(markData.quota);
+    showUiToast("⛔ Marked Gemini quota as 0 left with 24h reset countdown.", "warning", 5500);
+  } catch (err) {
+    showUiToast(`Quota sync error: ${err.message || err}`, "error");
   }
 }
 
@@ -1079,6 +1109,222 @@ async function burnVoiceoverAndSubtitles() {
     setGenerationFeedback(msg, "error");
     showUiToast(msg, "error", 6500);
   }
+}
+
+// ── Automated Drag-and-Drop Prompt Queue ────────────────────────────────────
+async function loadPromptQueue() {
+  try {
+    const res = await fetch("/api/queue");
+    if (!res.ok) return;
+    const data = await res.json();
+    promptQueueItems = data.items || [];
+    queuePaused = !!data.paused;
+    renderPromptQueue();
+
+    const runningItem = promptQueueItems.find(it => it.status === "running" && it.project_id);
+    if (runningItem && runningItem.project_id !== lastActiveQueueProjectId) {
+      lastActiveQueueProjectId = runningItem.project_id;
+      loadProjectDetails(runningItem.project_id);
+    }
+  } catch (err) {
+    console.warn("Queue fetch error:", err);
+  }
+}
+
+function renderPromptQueue() {
+  const listEl = document.getElementById("promptQueueList");
+  const badgeEl = document.getElementById("queueSummaryBadge");
+  const pauseBtn = document.getElementById("btnToggleQueuePause");
+  if (!listEl) return;
+
+  const remainingCount = promptQueueItems.filter(it => it.status === "queued" || it.status === "running").length;
+  const doneCount = promptQueueItems.filter(it => it.status === "completed").length;
+  if (badgeEl) {
+    badgeEl.textContent = `${remainingCount} remaining · ${doneCount} completed`;
+  }
+  if (pauseBtn) {
+    pauseBtn.textContent = queuePaused ? "▶ Resume Queue" : "⏸ Pause Queue";
+  }
+
+  if (!promptQueueItems.length) {
+    listEl.innerHTML = `<div class="queue-empty-state">No prompts queued yet. Paste a prompt above, choose Dub &amp; Sub languages, and click <strong>ADD TO QUEUE</strong>.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = promptQueueItems.map((it, idx) => {
+    const isQueued = it.status === "queued";
+    const dragAttrs = isQueued
+      ? `draggable="true" ondragstart="onQueueDragStart(event, '${it.id}')" ondragover="onQueueDragOver(event)" ondragleave="onQueueDragLeave(event)" ondrop="onQueueDrop(event, '${it.id}')" ondragend="onQueueDragEnd(event)"`
+      : "";
+    const openBtn = it.project_id
+      ? `<button type="button" class="btn btn-outline btn-sm" onclick="loadProjectDetails('${it.project_id}')">Open</button>`
+      : "";
+    const removeBtn = it.status !== "running"
+      ? `<button type="button" class="btn btn-outline btn-sm" onclick="removeQueueItem('${it.id}')" title="Remove from queue">✕</button>`
+      : "";
+
+    return `
+      <div class="queue-item ${isQueued ? "is-draggable" : ""}" data-queue-id="${it.id}" ${dragAttrs}>
+        <span class="queue-drag-handle" title="${isQueued ? "Drag to reorder" : "Locked while running"}">${isQueued ? "⋮⋮" : "•"}</span>
+        <span class="queue-order-num">#${idx + 1}</span>
+        <div class="queue-item-body">
+          <div class="queue-item-prompt" title="${escapeHtml(it.prompt || "")}">${escapeHtml(it.prompt || "")}</div>
+          <div class="queue-item-badges">
+            <span class="queue-lang-chip">🎙️ Dub: ${escapeHtml(it.voiceover_language || "Hindi")}</span>
+            <span class="queue-lang-chip">💬 Sub: ${escapeHtml(it.subtitle_language || "Hindi")}</span>
+            <span class="queue-lang-chip">${escapeHtml(it.duration || "3-5 minutes")}</span>
+            <span class="queue-lang-chip">${escapeHtml(it.aspect_ratio || "9:16")}</span>
+            ${it.message ? `<span class="text-muted">${escapeHtml(it.message)}</span>` : ""}
+          </div>
+        </div>
+        <span class="queue-status-pill ${escapeHtml(it.status || "queued")}">${escapeHtml(it.status || "queued")}</span>
+        ${openBtn}
+        ${removeBtn}
+      </div>
+    `;
+  }).join("");
+}
+
+async function addPromptToQueue() {
+  const ideaEl = document.getElementById("documentaryIdea");
+  const prompt = (ideaEl?.value || "").trim();
+  if (!prompt) {
+    showUiToast("Please paste a documentary prompt first.", "warning");
+    return;
+  }
+  const voLang = document.getElementById("docLanguage")?.value || "Hindi";
+  const subLang = document.getElementById("docSubtitleLanguage")?.value || voLang;
+  const duration = document.getElementById("docDuration")?.value || "3-5 minutes";
+  const aspectRatio = document.getElementById("docAspectRatio")?.value || "9:16";
+  const style = document.getElementById("docStyle")?.value || "Historical documentary";
+
+  try {
+    const res = await fetch("/api/queue/add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt,
+        voiceover_language: voLang,
+        subtitle_language: subLang,
+        duration,
+        aspect_ratio: aspectRatio,
+        style
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      showUiToast(data.error || "Could not add prompt to queue.", "error");
+      return;
+    }
+    if (ideaEl) ideaEl.value = "";
+    promptQueueItems = data.items || [];
+    renderPromptQueue();
+    showUiToast(`➕ Added to queue (Dub: ${voLang}, Sub: ${subLang}). Paste your next prompt anytime!`, "success", 4500);
+    loadPromptQueue();
+  } catch (err) {
+    showUiToast(`Queue add error: ${err.message || err}`, "error");
+  }
+}
+
+async function toggleQueuePause() {
+  const endpoint = queuePaused ? "/api/queue/resume" : "/api/queue/pause";
+  try {
+    const res = await fetch(endpoint, { method: "POST" });
+    const data = await res.json();
+    if (data.success) {
+      queuePaused = !!data.paused;
+      promptQueueItems = data.items || promptQueueItems;
+      renderPromptQueue();
+      showUiToast(queuePaused ? "⏸ Prompt queue paused." : "▶ Prompt queue resumed.", "info");
+    }
+  } catch (err) {
+    showUiToast(`Queue toggle error: ${err.message || err}`, "error");
+  }
+}
+
+async function removeQueueItem(itemId) {
+  try {
+    const res = await fetch(`/api/queue/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+    const data = await res.json();
+    if (data.success) {
+      promptQueueItems = data.items || [];
+      renderPromptQueue();
+      showUiToast("Removed prompt from queue.", "info", 3000);
+    } else {
+      showUiToast(data.error || "Could not remove item.", "warning");
+    }
+  } catch (err) {
+    showUiToast(`Remove error: ${err.message || err}`, "error");
+  }
+}
+
+async function clearFinishedQueue() {
+  try {
+    const res = await fetch("/api/queue/clear-finished", { method: "POST" });
+    const data = await res.json();
+    if (data.success) {
+      promptQueueItems = data.items || [];
+      renderPromptQueue();
+      showUiToast(`Cleared ${data.removed || 0} finished item(s).`, "info", 3000);
+    }
+  } catch (err) {
+    showUiToast(`Clear error: ${err.message || err}`, "error");
+  }
+}
+
+function onQueueDragStart(e, itemId) {
+  draggedQueueId = itemId;
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", itemId);
+  e.currentTarget.classList.add("dragging");
+}
+
+function onQueueDragOver(e) {
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "move";
+  e.currentTarget.classList.add("drag-over");
+}
+
+function onQueueDragLeave(e) {
+  e.currentTarget.classList.remove("drag-over");
+}
+
+async function onQueueDrop(e, targetId) {
+  e.preventDefault();
+  e.currentTarget.classList.remove("drag-over");
+  if (!draggedQueueId || draggedQueueId === targetId) return;
+
+  const fromIdx = promptQueueItems.findIndex(it => it.id === draggedQueueId);
+  const toIdx = promptQueueItems.findIndex(it => it.id === targetId);
+  if (fromIdx === -1 || toIdx === -1) return;
+  if (promptQueueItems[fromIdx].status !== "queued" || promptQueueItems[toIdx].status !== "queued") return;
+
+  const moved = promptQueueItems.splice(fromIdx, 1)[0];
+  promptQueueItems.splice(toIdx, 0, moved);
+  renderPromptQueue();
+
+  try {
+    const res = await fetch("/api/queue/reorder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ordered_ids: promptQueueItems.map(it => it.id) })
+    });
+    const data = await res.json();
+    if (data.success && Array.isArray(data.items)) {
+      promptQueueItems = data.items;
+      renderPromptQueue();
+      showUiToast("Queue order updated.", "success", 2500);
+    }
+  } catch (err) {
+    showUiToast(`Reorder error: ${err.message || err}`, "error");
+  }
+}
+
+function onQueueDragEnd(e) {
+  draggedQueueId = null;
+  document.querySelectorAll(".queue-item").forEach(el => {
+    el.classList.remove("dragging", "drag-over");
+  });
 }
 
 // Non-blocking UI feedback helpers (inline banner + toast)

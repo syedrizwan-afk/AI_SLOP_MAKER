@@ -22,6 +22,7 @@ from services.video_assembler import VideoAssembler
 from services.voiceover_engine import VoiceoverEngine
 from services.download_watcher import AutoDownloadWatcher
 from services.quota_tracker import GeminiQuotaTracker
+from services.queue_manager import PromptQueueManager
 
 DISPATCHER_SCRIPT = Path(__file__).resolve().parent / "services" / "gemini_dispatcher.py"
 GEMINI_PROFILE_DIR = Path(PROFILES_DIR) / "gemini_profile"
@@ -46,6 +47,11 @@ video_assembler = VideoAssembler()
 voiceover_engine = VoiceoverEngine()
 download_watcher = AutoDownloadWatcher()
 quota_tracker = GeminiQuotaTracker()
+queue_mgr = PromptQueueManager()
+queue_mgr.recover_interrupted_running()
+_queue_lock = threading.Lock()
+_queue_worker_thread = None
+_queue_paused = False
 
 
 DEFAULT_SCENE_EST_SECONDS = 120.0
@@ -520,15 +526,16 @@ def _run_full_production(project_id: str):
                 "finalize_started_at": time.time(),
             },
         )
+        sub_lang = project.get("selected_subtitle_language") or language
         final_res = video_assembler.produce_synced_documentary(
             str(pm.base_dir / project_id),
             storyboard=storyboard,
             language=language,
+            subtitle_language=sub_lang,
         )
         if not final_res.get("success"):
             raise RuntimeError(final_res.get("error", "Final documentary assembly failed."))
 
-        sub_lang = project.get("selected_subtitle_language") or language
         custom_name = pm.build_final_video_filename(project_id, language, sub_lang)
         custom_out = video_dir / custom_name
         try:
@@ -598,6 +605,73 @@ def _start_full_production(project_id: str, force_retry: bool = False):
         worker = threading.Thread(target=_run_full_production, args=(project_id,), daemon=True)
         _production_threads[project_id] = worker
         worker.start()
+        return True
+
+
+def _any_production_alive() -> bool:
+    return any(t and t.is_alive() for t in list(_production_threads.values()))
+
+
+def _queue_worker_loop():
+    while not _queue_paused:
+        if _any_production_alive():
+            time.sleep(2)
+            continue
+        item = queue_mgr.next_queued_item()
+        if not item:
+            break
+        if _queue_paused:
+            break
+
+        proj = pm.create_project(
+            idea=item["prompt"],
+            language=item.get("voiceover_language", "Hindi"),
+            duration=item.get("duration", "3-5 minutes"),
+            aspect_ratio=item.get("aspect_ratio", "9:16"),
+            style=item.get("style", "Historical documentary"),
+        )
+        proj["selected_voiceover_language"] = item.get("voiceover_language", "Hindi")
+        proj["selected_subtitle_language"] = item.get("subtitle_language", proj["selected_voiceover_language"])
+        pm.save_project(proj["id"], proj)
+
+        queue_mgr.update_item(
+            item["id"],
+            status="running",
+            project_id=proj["id"],
+            message="Running automated documentary pipeline…",
+        )
+        _start_full_production(proj["id"])
+        worker = _production_threads.get(proj["id"])
+        if worker:
+            worker.join()
+
+        final_proj = pm.get_project(proj["id"]) or {}
+        final_prod = final_proj.get("production") or {}
+        if final_prod.get("status") == "completed":
+            queue_mgr.update_item(
+                item["id"],
+                status="completed",
+                message=final_prod.get("message") or "Completed!",
+            )
+        else:
+            queue_mgr.update_item(
+                item["id"],
+                status="error",
+                message=final_prod.get("message") or "Stopped with error.",
+            )
+
+
+def _ensure_queue_worker():
+    global _queue_worker_thread
+    if _queue_paused:
+        return False
+    with _queue_lock:
+        if _queue_worker_thread and _queue_worker_thread.is_alive():
+            return False
+        if not queue_mgr.next_queued_item():
+            return False
+        _queue_worker_thread = threading.Thread(target=_queue_worker_loop, daemon=True)
+        _queue_worker_thread.start()
         return True
 
 class StudioAPIHandler(SimpleHTTPRequestHandler):
@@ -680,6 +754,12 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
             self.send_json(status)
         elif path == "/api/gemini/quota":
             self.send_json(quota_tracker.get_summary())
+        elif path == "/api/queue":
+            self.send_json({
+                "items": queue_mgr.list_items(),
+                "paused": _queue_paused,
+                "worker_running": bool(_queue_worker_thread and _queue_worker_thread.is_alive()),
+            })
         elif path == "/api/settings":
             self.send_json(load_settings())
         else:
@@ -1135,6 +1215,69 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
             res = browser_mgr.launch_browser_for_login(target)
             self.send_json(res)
 
+        elif path == "/api/gemini/quota/sync":
+            from services.gemini_dispatcher import sync_quota_from_open_gemini
+            res = sync_quota_from_open_gemini()
+            self.send_json(res)
+
+        elif path == "/api/gemini/quota/mark-limit":
+            if body.get("clear"):
+                quota_tracker.clear_limit()
+                self.send_json({"success": True, "cleared": True, "quota": quota_tracker.get_summary()})
+                return
+            msg = (body.get("message") or "Gemini video limit reached (marked from app).").strip()
+            hours = body.get("reset_hours")
+            reset_ts = (time.time() + float(hours) * 3600) if hours else quota_tracker.parse_reset_timestamp(msg)
+            quota_tracker.record_limit_event(msg, is_hard_limit=True, reset_at_ts=reset_ts)
+            self.send_json({"success": True, "quota": quota_tracker.get_summary()})
+
+        elif path == "/api/queue/add":
+            raw_items = body.get("items")
+            if not isinstance(raw_items, list):
+                raw_items = [body]
+            added = []
+            for entry in raw_items:
+                if not isinstance(entry, dict):
+                    continue
+                prompt_text = (entry.get("prompt") or entry.get("idea") or "").strip()
+                if not prompt_text:
+                    continue
+                added.append(queue_mgr.add_item(
+                    prompt=prompt_text,
+                    voiceover_language=entry.get("voiceover_language") or "Hindi",
+                    subtitle_language=entry.get("subtitle_language") or entry.get("voiceover_language") or "Hindi",
+                    duration=entry.get("duration") or "3-5 minutes",
+                    aspect_ratio=entry.get("aspect_ratio") or "9:16",
+                    style=entry.get("style") or "Historical documentary",
+                ))
+            if not added:
+                self.send_json({"success": False, "error": "Please enter at least one prompt."}, 400)
+                return
+            _ensure_queue_worker()
+            self.send_json({"success": True, "added": added, "items": queue_mgr.list_items()})
+
+        elif path == "/api/queue/reorder":
+            ordered_ids = body.get("ordered_ids") or []
+            if not isinstance(ordered_ids, list):
+                self.send_json({"success": False, "error": "ordered_ids must be a list."}, 400)
+                return
+            items = queue_mgr.reorder_items([str(x) for x in ordered_ids])
+            self.send_json({"success": True, "items": items})
+
+        elif path == "/api/queue/pause":
+            global _queue_paused
+            _queue_paused = True
+            self.send_json({"success": True, "paused": True, "items": queue_mgr.list_items()})
+
+        elif path == "/api/queue/resume":
+            _queue_paused = False
+            _ensure_queue_worker()
+            self.send_json({"success": True, "paused": False, "items": queue_mgr.list_items()})
+
+        elif path == "/api/queue/clear-finished":
+            removed = queue_mgr.clear_finished()
+            self.send_json({"success": True, "removed": removed, "items": queue_mgr.list_items()})
+
         elif path == "/api/settings":
             try:
                 saved = save_settings(body)
@@ -1183,6 +1326,12 @@ class StudioAPIHandler(SimpleHTTPRequestHandler):
                 self.send_json({"success": True, "deleted": proj_id})
             else:
                 self.send_json({"error": "Project not found"}, 404)
+        elif path.startswith("/api/queue/") and len(path.split("/")) == 4:
+            item_id = path.split("/")[3]
+            if queue_mgr.remove_item(item_id):
+                self.send_json({"success": True, "removed": item_id, "items": queue_mgr.list_items()})
+            else:
+                self.send_json({"success": False, "error": "Item not found or currently running."}, 404)
         else:
             self.send_json({"error": "Endpoint not found"}, 404)
 

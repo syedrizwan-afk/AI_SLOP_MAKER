@@ -506,9 +506,19 @@ def run():
             )
             hard_limit_phrases = (
                 "you've reached your limit",
+                "reached your limit",
                 "reached the limit",
+                "limit reached",
+                "limit reset",
+                "limit resets",
+                "wait for your limit",
+                "until your limit",
+                "video generation limit",
                 "daily limit",
+                "try again tomorrow",
+                "come back tomorrow",
                 "can't generate that video",
+                "can't generate more videos",
                 "unable to generate",
                 "cannot generate videos",
                 "can't create that video",
@@ -575,7 +585,12 @@ def run():
                             if err_phrase in resp_text:
                                 try:
                                     from services.quota_tracker import GeminiQuotaTracker
-                                    GeminiQuotaTracker().record_limit_event(raw_resp, is_hard_limit=True)
+                                    qt = GeminiQuotaTracker()
+                                    qt.record_limit_event(
+                                        raw_resp,
+                                        is_hard_limit=True,
+                                        reset_at_ts=qt.parse_reset_timestamp(raw_resp),
+                                    )
                                 except Exception:
                                     pass
                                 raise RuntimeError(f"Gemini reported: {raw_resp[:250]}")
@@ -756,6 +771,52 @@ def run():
         # next queued scene and for user account prompts if they appear.
         if lock_path is not None:
             release_profile_lock(lock_path)
+
+
+def sync_quota_from_open_gemini() -> dict:
+    """Inspect any open Gemini tab via CDP (port 9222) for visible video limit/reset notices."""
+    from playwright.sync_api import sync_playwright
+    from services.quota_tracker import GeminiQuotaTracker
+
+    qt = GeminiQuotaTracker()
+    limit_keywords = (
+        "limit reset",
+        "limit resets",
+        "wait for your limit",
+        "until your limit",
+        "video generation limit",
+        "you've reached your limit",
+        "reached your limit",
+        "reached the limit",
+        "limit reached",
+        "try again tomorrow",
+        "come back tomorrow",
+        "can't generate more videos",
+    )
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.connect_over_cdp("http://127.0.0.1:9222", timeout=3000)
+            for ctx in browser.contexts:
+                for pg in ctx.pages:
+                    if "gemini.google.com" not in (pg.url or ""):
+                        continue
+                    try:
+                        body_text = pg.locator("body").inner_text(timeout=2000)
+                    except Exception:
+                        continue
+                    for line in body_text.splitlines():
+                        clean = " ".join(line.split()).strip()
+                        low = clean.lower()
+                        if len(clean) >= 12 and any(k in low for k in limit_keywords):
+                            qt.record_limit_event(
+                                clean,
+                                is_hard_limit=True,
+                                reset_at_ts=qt.parse_reset_timestamp(clean),
+                            )
+                            return {"synced": True, "limit_detected": True, "message": clean, "quota": qt.get_summary()}
+        return {"synced": True, "limit_detected": False, "quota": qt.get_summary()}
+    except Exception as e:
+        return {"synced": False, "limit_detected": False, "error": str(e), "quota": qt.get_summary()}
 
 
 if __name__ == "__main__":

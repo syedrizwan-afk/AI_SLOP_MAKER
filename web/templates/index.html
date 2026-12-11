@@ -29,6 +29,9 @@
           <button class="status-pill" id="headerQuotaPill" onclick="openModal('settingsModal')" title="Estimated Gemini video quota left in rolling 24h window. Click to adjust daily limit.">
             🎞️ Quota: --
           </button>
+          <button class="status-pill" id="btnSyncQuota" onclick="syncGeminiQuotaFromWindow()" title="Check open Gemini Chrome window for limit/reset notices (or mark 0 left)">
+            🔄 Sync Quota
+          </button>
         </div>
         <button class="btn btn-secondary btn-sm" onclick="openModal('desktopAppsModal')">
           🚀 Desktop Apps (No API Key)
@@ -53,13 +56,23 @@
 
         <div class="hero-options-row">
           <div class="option-item">
-            <label>Language</label>
+            <label>Dub (Voiceover)</label>
             <select id="docLanguage" class="form-select">
               <option value="Hindi" selected>Hindi (हिंदी)</option>
               <option value="English">English</option>
               <option value="Arabic">Arabic (العربية)</option>
               <option value="Hinglish">Hinglish</option>
               <option value="Tamil">Tamil</option>
+            </select>
+          </div>
+
+          <div class="option-item">
+            <label>Sub (Subtitles)</label>
+            <select id="docSubtitleLanguage" class="form-select">
+              <option value="Hindi" selected>Hindi (हिंदी)</option>
+              <option value="English">English</option>
+              <option value="Arabic">Arabic (العربية)</option>
+              <option value="Hinglish">Hinglish</option>
             </select>
           </div>
 
@@ -91,11 +104,34 @@
             </select>
           </div>
 
-          <div class="option-item action-col">
-            <button id="btnGenerateProject" class="btn btn-primary btn-generate" onclick="handleGenerateProject()">
-              <span class="btn-icon">⚡</span> CREATE &amp; AUTO-PRODUCE VIDEO
+          <div class="option-item action-col" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button id="btnAddToQueue" class="btn btn-primary btn-generate" onclick="addPromptToQueue()" title="Add prompt with Dub & Sub languages to automated queue">
+              <span class="btn-icon">➕</span> ADD TO QUEUE
+            </button>
+            <button id="btnGenerateProject" class="btn btn-secondary btn-generate" onclick="handleGenerateProject()" title="Run this single prompt immediately">
+              <span class="btn-icon">⚡</span> RUN SINGLE NOW
             </button>
           </div>
+        </div>
+      </section>
+
+      <!-- Visual Automated Prompt Queue (Drag & Drop Reorderable) -->
+      <section class="prompt-queue-card card" id="promptQueueSection">
+        <div class="queue-header">
+          <div>
+            <h3 style="margin:0; display:flex; align-items:center; gap:0.55rem;">
+              📋 Automated Prompt Queue
+              <span id="queueSummaryBadge" class="queue-summary-badge">0 remaining</span>
+            </h3>
+            <small class="text-muted">Prompts added above are saved &amp; scheduled automatically in order. Drag any waiting card by <strong>⋮⋮</strong> to reorder.</small>
+          </div>
+          <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+            <button id="btnToggleQueuePause" class="btn btn-outline btn-sm" onclick="toggleQueuePause()">⏸ Pause Queue</button>
+            <button class="btn btn-outline btn-sm" onclick="clearFinishedQueue()">🧹 Clear Finished</button>
+          </div>
+        </div>
+        <div id="promptQueueList" class="prompt-queue-list">
+          <div class="queue-empty-state">No prompts queued yet. Paste a prompt above, choose Dub &amp; Sub languages, and click <strong>ADD TO QUEUE</strong>.</div>
         </div>
       </section>
 
